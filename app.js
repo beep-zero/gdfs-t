@@ -1,4 +1,4 @@
-const WORKER_URL = "https://telemetry-ingest.<your-subdomain>.workers.dev";
+const WORKER_URL = "summer-wind-ef59.anannaytanamay.workers.dev";
 
 async function canvasHash() {
   const c = document.createElement("canvas");
