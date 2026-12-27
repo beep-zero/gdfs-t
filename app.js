@@ -1,33 +1,50 @@
-const WORKER_URL = "summer-wind-ef59.anannaytanamay.workers.dev";
+const WORKER_URL = "https://summer-wind-ef59.anannaytanamay.workers.dev/";
 
 async function canvasHash() {
-  const c = document.createElement("canvas");
-  c.width = 240;
-  c.height = 50;
-  const ctx = c.getContext("2d");
+  const canvas = document.createElement("canvas");
+  canvas.width = 240;
+  canvas.height = 50;
+  const ctx = canvas.getContext("2d");
+
+  if (!ctx) return null;
+
   ctx.textBaseline = "top";
   ctx.font = "14px Arial";
   ctx.fillText("telemetry-check", 2, 2);
-  const buf = await crypto.subtle.digest(
+
+  const dataUrl = canvas.toDataURL();
+  const digest = await crypto.subtle.digest(
     "SHA-256",
-    new TextEncoder().encode(c.toDataURL())
+    new TextEncoder().encode(dataUrl)
   );
-  return [...new Uint8Array(buf)]
-    .map((b) => b.toString(16).padStart(2, "0"))
+
+  return [...new Uint8Array(digest)]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
     .join("")
     .slice(0, 16);
 }
 
 function collectSignals() {
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || null;
+
   return {
-    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-    languages: navigator.languages,
-    platform: navigator.platform,
+    timezone: tz,
+    languages: navigator.languages || [],
+    platform: navigator.platform || null,
+    userAgentData: navigator.userAgentData
+      ? {
+          brands: navigator.userAgentData.brands,
+          mobile: navigator.userAgentData.mobile,
+          platform: navigator.userAgentData.platform,
+        }
+      : null,
     hardwareConcurrency: navigator.hardwareConcurrency || null,
+    deviceMemory: navigator.deviceMemory || null,
+    maxTouchPoints: navigator.maxTouchPoints ?? 0,
     viewport: {
       w: window.innerWidth,
       h: window.innerHeight,
-      dpr: window.devicePixelRatio,
+      dpr: window.devicePixelRatio || 1,
     },
     screen: {
       w: screen.width,
@@ -40,7 +57,7 @@ function collectSignals() {
 
 async function runSnapshot() {
   const out = document.getElementById("out");
-  out.textContent = "Collecting...";
+  if (out) out.textContent = "Collecting telemetry...";
 
   const signals = collectSignals();
   signals.canvas_sha256_16 = await canvasHash();
@@ -51,15 +68,41 @@ async function runSnapshot() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(signals),
     });
-    const data = await res.json();
-    out.textContent = JSON.stringify({ client: signals, server_echo: data }, null, 2);
+
+    const rawText = await res.text();
+    const contentType = res.headers.get("content-type") || "";
+
+    if (!res.ok) {
+      throw new Error(
+        `HTTP ${res.status} (${contentType || "unknown"}): ${rawText.slice(0, 300)}`
+      );
+    }
+
+    let data;
+    try {
+      data = JSON.parse(rawText);
+    } catch {
+      throw new Error(
+        `Non-JSON response (${contentType || "unknown"}): ${rawText.slice(0, 300)}`
+      );
+    }
+
+    if (out) {
+      out.textContent = JSON.stringify(
+        {
+          client: signals,
+          server_echo: data,
+        },
+        null,
+        2
+      );
+    }
   } catch (err) {
-    out.textContent = `Error: ${err.message}`;
+    if (out) {
+      out.textContent = `Error: ${err instanceof Error ? err.message : String(err)}`;
+    }
   }
 }
 
-// Run automatically on page load
 window.addEventListener("DOMContentLoaded", runSnapshot);
-
-// Optional: keep the button to re-run manually
 document.getElementById("run")?.addEventListener("click", runSnapshot);
